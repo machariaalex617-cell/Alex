@@ -1,0 +1,6 @@
+{
+  "name": "Axumi Forge Studio",
+  "description": "Professional 3D character animation suite, AI auto-rigging, simplified keyframe timeline, and real-time team collaboration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

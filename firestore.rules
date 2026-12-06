@@ -1,0 +1,359 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDevice(device) {
+      return device is string && device.size() <= 40 && (device == 'desktop' || device == 'mobile');
+    }
+
+    // --- Parent Project Master Gate Helpers ---
+    function projectPath(projectId) {
+      return /databases/$(database)/documents/projects/$(projectId);
+    }
+
+    function memberPath(projectId, uid) {
+      return /databases/$(database)/documents/projects/$(projectId)/members/$(uid);
+    }
+
+    function projectExists(projectId) {
+      return exists(projectPath(projectId));
+    }
+
+    function projectData(projectId) {
+      return get(projectPath(projectId)).data;
+    }
+
+    function isProjectOwner(projectId) {
+      return isSignedIn() && projectExists(projectId) && projectData(projectId).ownerId == request.auth.uid;
+    }
+
+    function isProjectMember(projectId) {
+      return isSignedIn() && exists(memberPath(projectId, request.auth.uid));
+    }
+
+    function memberRole(projectId) {
+      return get(memberPath(projectId, request.auth.uid)).data.role;
+    }
+
+    function canReadProject(projectId) {
+      return isSignedIn() && projectExists(projectId) && (
+        projectData(projectId).ownerId == request.auth.uid ||
+        projectData(projectId).isShared == true ||
+        isProjectMember(projectId)
+      );
+    }
+
+    function canEditProject(projectId) {
+      return isVerifiedUser() && projectExists(projectId) && (
+        projectData(projectId).ownerId == request.auth.uid ||
+        (isProjectMember(projectId) && memberRole(projectId) == 'editor') ||
+        (projectData(projectId).isShared == true && projectData(projectId).shareRole == 'editor')
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserProjectRef(data, userId, projectId) {
+      return data.keys().hasAll(['projectId', 'ownerId', 'title', 'role', 'updatedAt']) &&
+        data.keys().hasOnly(['projectId', 'ownerId', 'title', 'role', 'updatedAt']) &&
+        isValidId(data.projectId) && data.projectId == projectId &&
+        isValidId(data.ownerId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.role is string && data.role.size() <= 20 && (data.role == 'owner' || data.role == 'editor' || data.role == 'viewer') &&
+        data.updatedAt is timestamp &&
+        isOwner(userId);
+    }
+
+    function isValidAnimationProject(data, projectId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'ownerName', 'title', 'fps', 'durationFrames',
+        'character', 'rigData', 'keyframes', 'isShared', 'shareRole',
+        'currentVersion', 'lastEditedBy', 'lastDevice', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'ownerId', 'ownerName', 'title', 'description', 'fps', 'durationFrames',
+        'character', 'rigData', 'keyframes', 'isShared', 'shareRole',
+        'currentVersion', 'lastEditedBy', 'lastDevice', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) && data.id == projectId &&
+      isValidId(data.ownerId) &&
+      data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+      (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+      data.fps is number && data.fps >= 12 && data.fps <= 120 &&
+      data.durationFrames is number && data.durationFrames >= 12 && data.durationFrames <= 600 &&
+      data.character is map &&
+      data.rigData is map &&
+      data.keyframes is list && data.keyframes.size() <= 150 &&
+      (data.keyframes.size() == 0 || data.keyframes[0] is map) &&
+      data.isShared is bool &&
+      data.shareRole is string && data.shareRole.size() <= 20 && (data.shareRole == 'viewer' || data.shareRole == 'editor') &&
+      data.currentVersion is number && data.currentVersion >= 1 &&
+      data.lastEditedBy is string && data.lastEditedBy.size() >= 1 && data.lastEditedBy.size() <= 100 &&
+      isValidDevice(data.lastDevice) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidProjectMember(data, projectId, memberId) {
+      return data.keys().hasAll(['uid', 'projectId', 'displayName', 'role', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'projectId', 'displayName', 'role', 'joinedAt']) &&
+        isValidId(data.uid) && data.uid == memberId &&
+        isValidId(data.projectId) && data.projectId == projectId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.role is string && data.role.size() <= 20 && (data.role == 'editor' || data.role == 'viewer') &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidProjectVersion(data, projectId) {
+      return data.keys().hasAll([
+        'versionNumber', 'projectId', 'authorId', 'authorName', 'message',
+        'deviceType', 'triggerType', 'snapshot', 'stats', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'versionNumber', 'projectId', 'authorId', 'authorName', 'message',
+        'deviceType', 'triggerType', 'snapshot', 'stats', 'createdAt'
+      ]) &&
+      data.versionNumber is number && data.versionNumber >= 1 &&
+      isValidId(data.projectId) && data.projectId == projectId &&
+      isValidId(data.authorId) && data.authorId == request.auth.uid &&
+      data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+      data.message is string && data.message.size() >= 1 && data.message.size() <= 240 &&
+      isValidDevice(data.deviceType) &&
+      data.triggerType is string && data.triggerType.size() <= 30 &&
+      (data.triggerType == 'manual' || data.triggerType == 'autosave' || data.triggerType == 'revert' || data.triggerType == 'ai-rig' || data.triggerType == 'niji-gen') &&
+      data.snapshot is map &&
+      data.stats is map &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidViewportComment(data, projectId) {
+      return data.keys().hasAll([
+        'projectId', 'authorId', 'authorName', 'frame', 'anchor3D',
+        'body', 'resolved', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'projectId', 'authorId', 'authorName', 'frame', 'anchor3D',
+        'body', 'resolved', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.projectId) && data.projectId == projectId &&
+      isValidId(data.authorId) &&
+      data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+      data.frame is number && data.frame >= 0 && data.frame <= 600 &&
+      data.anchor3D is map &&
+      data.body is string && data.body.size() >= 1 && data.body.size() <= 500 &&
+      data.resolved is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCloudRenderReport(data, projectId) {
+      return data.keys().hasAll([
+        'projectId', 'authorId', 'frame', 'preset', 'critiqueSummary',
+        'scores', 'suggestions', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'projectId', 'authorId', 'frame', 'preset', 'critiqueSummary',
+        'scores', 'suggestions', 'createdAt'
+      ]) &&
+      isValidId(data.projectId) && data.projectId == projectId &&
+      isValidId(data.authorId) && data.authorId == request.auth.uid &&
+      data.frame is number && data.frame >= 0 && data.frame <= 600 &&
+      data.preset is string && data.preset.size() >= 1 && data.preset.size() <= 60 &&
+      data.critiqueSummary is string && data.critiqueSummary.size() >= 1 && data.critiqueSummary.size() <= 1200 &&
+      data.scores is map &&
+      data.suggestions is list && data.suggestions.size() <= 10 &&
+      (data.suggestions.size() == 0 || data.suggestions[0] is string) &&
+      data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Private User Profile (PII Isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // User's cross-device project index
+      match /projectRefs/{projectId} {
+        allow get: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isVerifiedUser() && isValidId(userId) && isValidId(projectId) &&
+          isValidUserProjectRef(incoming(), userId, projectId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(userId) && isValidId(projectId) &&
+          isValidUserProjectRef(incoming(), userId, projectId) &&
+          incoming().projectId == existing().projectId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'role', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
+      }
+    }
+
+    // Main Animation Projects
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isSignedIn() && (
+        resource == null ||
+        existing().ownerId == request.auth.uid ||
+        existing().isShared == true ||
+        isProjectMember(projectId)
+      );
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser() && isValidId(projectId) &&
+        isValidAnimationProject(incoming(), projectId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() && isValidId(projectId) &&
+        isValidAnimationProject(incoming(), projectId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Owner full edit (scene, sharing, metadata, revert)
+          (existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'fps', 'durationFrames',
+              'character', 'rigData', 'keyframes', 'isShared', 'shareRole',
+              'currentVersion', 'lastEditedBy', 'lastDevice', 'updatedAt'
+            ])) ||
+          // Action 2: Collaborator editor scene sync / revert (cannot alter sharing permissions)
+          (((isProjectMember(projectId) && memberRole(projectId) == 'editor') ||
+            (existing().isShared == true && existing().shareRole == 'editor')) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'fps', 'durationFrames',
+              'character', 'rigData', 'keyframes',
+              'currentVersion', 'lastEditedBy', 'lastDevice', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(projectId) && existing().ownerId == request.auth.uid;
+
+      // Collaborator Members
+      match /members/{memberId} {
+        allow get: if isValidId(projectId) && isValidId(memberId) &&
+          (isOwner(memberId) || isProjectOwner(projectId) || canReadProject(projectId));
+        allow list: if isSignedIn() && canReadProject(projectId);
+        allow create: if isVerifiedUser() && isValidId(projectId) && isValidId(memberId) &&
+          isValidProjectMember(incoming(), projectId, memberId) &&
+          incoming().joinedAt == request.time &&
+          projectExists(projectId) && (
+            isProjectOwner(projectId) ||
+            (isOwner(memberId) && projectData(projectId).isShared == true && incoming().role == projectData(projectId).shareRole)
+          );
+        allow update: if isVerifiedUser() && isValidId(projectId) && isValidId(memberId) &&
+          isProjectOwner(projectId) &&
+          isValidProjectMember(incoming(), projectId, memberId) &&
+          incoming().uid == existing().uid &&
+          incoming().projectId == existing().projectId &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName']);
+        allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(memberId) &&
+          (isProjectOwner(projectId) || isOwner(memberId));
+      }
+
+      // Immutable Version History Snapshots
+      match /versions/{versionId} {
+        allow get: if isValidId(projectId) && isValidId(versionId) && canReadProject(projectId);
+        allow list: if isSignedIn() && canReadProject(projectId);
+        allow create: if isVerifiedUser() && isValidId(projectId) && isValidId(versionId) &&
+          canEditProject(projectId) &&
+          isValidProjectVersion(incoming(), projectId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(versionId) &&
+          isProjectOwner(projectId);
+      }
+
+      // Pinned 3D Viewport Comments
+      match /comments/{commentId} {
+        allow get: if isValidId(projectId) && isValidId(commentId) && canReadProject(projectId);
+        allow list: if isSignedIn() && canReadProject(projectId);
+        allow create: if isVerifiedUser() && isValidId(projectId) && isValidId(commentId) &&
+          canReadProject(projectId) &&
+          isValidViewportComment(incoming(), projectId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(projectId) && isValidId(commentId) &&
+          canReadProject(projectId) &&
+          isValidViewportComment(incoming(), projectId) &&
+          incoming().projectId == existing().projectId &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            (existing().authorId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['body', 'resolved', 'updatedAt'])) ||
+            (canEditProject(projectId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(commentId) &&
+          (existing().authorId == request.auth.uid || isProjectOwner(projectId));
+      }
+
+      // Cloud Quick-Render Critique Reports
+      match /renders/{renderId} {
+        allow get: if isValidId(projectId) && isValidId(renderId) && canReadProject(projectId);
+        allow list: if isSignedIn() && canReadProject(projectId);
+        allow create: if isVerifiedUser() && isValidId(projectId) && isValidId(renderId) &&
+          canEditProject(projectId) &&
+          isValidCloudRenderReport(incoming(), projectId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(renderId) &&
+          (existing().authorId == request.auth.uid || isProjectOwner(projectId));
+      }
+    }
+  }
+}

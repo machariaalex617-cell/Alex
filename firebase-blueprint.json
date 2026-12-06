@@ -1,0 +1,177 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile isolated per authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 160 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "updatedAt"]
+    },
+    "UserProjectRef": {
+      "title": "UserProjectRef",
+      "description": "Index entry allowing cross-device sync of owned and joined collaborative projects.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "editor", "viewer"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "ownerId", "title", "role", "updatedAt"]
+    },
+    "AnimationProject": {
+      "title": "AnimationProject",
+      "description": "Core 3D character rigging and keyframe animation project synced across desktop and mobile.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "fps": { "type": "number" },
+        "durationFrames": { "type": "number" },
+        "character": { "type": "object" },
+        "rigData": { "type": "object" },
+        "keyframes": { "type": "array" },
+        "isShared": { "type": "boolean" },
+        "shareRole": { "type": "string", "enum": ["viewer", "editor"] },
+        "currentVersion": { "type": "number" },
+        "lastEditedBy": { "type": "string", "maxLength": 100 },
+        "lastDevice": { "type": "string", "enum": ["desktop", "mobile"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerName",
+        "title",
+        "fps",
+        "durationFrames",
+        "character",
+        "rigData",
+        "keyframes",
+        "isShared",
+        "shareRole",
+        "currentVersion",
+        "lastEditedBy",
+        "lastDevice",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectMember": {
+      "title": "ProjectMember",
+      "description": "Collaborator membership record for role-based access control on shared projects.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["editor", "viewer"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "projectId", "displayName", "role", "joinedAt"]
+    },
+    "ProjectVersion": {
+      "title": "ProjectVersion",
+      "description": "Immutable version history snapshot storing character, rig, and keyframe state for revert.",
+      "type": "object",
+      "properties": {
+        "versionNumber": { "type": "number" },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 100 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile"] },
+        "triggerType": { "type": "string", "enum": ["manual", "autosave", "revert", "ai-rig", "niji-gen"] },
+        "snapshot": { "type": "object" },
+        "stats": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "versionNumber",
+        "projectId",
+        "authorId",
+        "authorName",
+        "message",
+        "deviceType",
+        "triggerType",
+        "snapshot",
+        "stats",
+        "createdAt"
+      ]
+    },
+    "ViewportComment": {
+      "title": "ViewportComment",
+      "description": "Pinned 3D viewport review feedback comment at a specific frame and 3D coordinate.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 100 },
+        "frame": { "type": "number" },
+        "anchor3D": { "type": "object" },
+        "body": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "authorId", "authorName", "frame", "anchor3D", "body", "resolved", "createdAt", "updatedAt"]
+    },
+    "CloudRenderReport": {
+      "title": "CloudRenderReport",
+      "description": "Cloud quick-render inspection and AI critique record for rapid feedback.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "frame": { "type": "number" },
+        "preset": { "type": "string", "maxLength": 60 },
+        "critiqueSummary": { "type": "string", "maxLength": 1200 },
+        "scores": { "type": "object" },
+        "suggestions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "authorId", "frame", "preset", "critiqueSummary", "scores", "suggestions", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents isolated to owner."
+    },
+    "/users/{userId}/projectRefs/{projectId}": {
+      "schema": { "$ref": "#/entities/UserProjectRef" },
+      "description": "Cross-device project list index for owned and joined projects."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/AnimationProject" },
+      "description": "Main 3D animation projects synced across devices."
+    },
+    "/projects/{projectId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ProjectMember" },
+      "description": "Collaborator role assignments for shared projects."
+    },
+    "/projects/{projectId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/ProjectVersion" },
+      "description": "Immutable version history snapshots for project revert."
+    },
+    "/projects/{projectId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ViewportComment" },
+      "description": "Pinned 3D viewport collaboration comments."
+    },
+    "/projects/{projectId}/renders/{renderId}": {
+      "schema": { "$ref": "#/entities/CloudRenderReport" },
+      "description": "Cloud render quick-feedback critiques."
+    }
+  }
+}
